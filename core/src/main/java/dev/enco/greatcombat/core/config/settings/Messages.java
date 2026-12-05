@@ -15,6 +15,8 @@ public record Messages(
         ActionMap onJoin,
         ActionMap onMerge,
         ActionMap onCooldownExpired,
-        ActionMap onItemHeld
+        ActionMap onItemHeld,
+        String fightSummary,
+        String fightSummaryPlayer
 ) {
 }

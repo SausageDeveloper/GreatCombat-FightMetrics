@@ -53,5 +53,13 @@ actions:
     - "[TITLE] &r;&fКулдаун на {0} истёк"
   on-held:
     - "[TITLE] &r;&fКулдаун на {0} истечёт через {1}"
+# MiniMessage. Оставьте message пустым (""), чтобы скрыть сводку.
+fight-summary:
+  message: '<gold>[Статистика боя]</gold> <gray>Наведите для подробностей</gray>'
+  player: |-
+    <yellow><player></yellow>
+    <gray>Попадания <white><hits>/<received_hits></white> нанесено/получено · Криты <white><crits></white></gray>
+    <gray>Точность в ближнем бою <white><accuracy>%</white> · Комбо <white><combos></white> · Лучшая серия <white><best_combo></white></gray>
+    <gray>Урон <white><damage>/<received_damage></white> нанесено/получено</gray>
 # Не менять !!!
-config-version: 2
+config-version: 3

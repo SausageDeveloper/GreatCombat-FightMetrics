@@ -294,7 +294,9 @@ public class ConfigManager {
                 ActionFactory.from(locale, section.getStringList("on-join")),
                 ActionFactory.from(locale, section.getStringList("on-merge")),
                 ActionFactory.from(locale, section.getStringList("on-cooldown-expired")),
-                ActionFactory.from(locale, section.getStringList("on-held"))
+                ActionFactory.from(locale, section.getStringList("on-held")),
+                config.getString("fight-summary.message", ""),
+                config.getString("fight-summary.player", "")
         );
     }
 

@@ -9,15 +9,20 @@ import dev.enco.greatcombat.api.managers.ITaskManager;
 import dev.enco.greatcombat.api.models.IUser;
 import dev.enco.greatcombat.api.models.WrappedTask;
 import dev.enco.greatcombat.core.config.ConfigManager;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
+import dev.enco.greatcombat.core.hits.HitsRegistry;
 import lombok.RequiredArgsConstructor;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
+import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
 import org.bukkit.plugin.PluginManager;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Manager responsible for managing players combat state
@@ -25,11 +30,12 @@ import java.util.UUID;
 @Singleton
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class CombatManager implements ICombatManager {
-    private final Reference2ObjectMap<UUID, IUser> playersInCombat = new Reference2ObjectOpenHashMap<>();
+    private final Map<UUID, IUser> playersInCombat = new ConcurrentHashMap<>();
     private final PluginManager pm = Bukkit.getPluginManager();
     private final IScoreboardManager scoreboardManager;
     private final ITaskManager taskManager;
     private final ConfigManager configManager;
+    private final HitsRegistry hitsRegistry;
 
     /**
      * Stops all active combat modes
@@ -45,6 +51,17 @@ public class CombatManager implements ICombatManager {
             }
         }
         playersInCombat.clear();
+        hitsRegistry.clear();
+    }
+
+    public void stopAllCombat() {
+        for (IUser user : List.copyOf(playersInCombat.values())) {
+            if (taskManager.isFolia()) {
+                taskManager.getEntityScheduler(user.asPlayer()).run(() -> stopCombat(user));
+            } else {
+                stopCombat(user);
+            }
+        }
     }
 
     /**
@@ -65,7 +82,7 @@ public class CombatManager implements ICombatManager {
      */
     @Override
     public void removeFromCombatMap(@NotNull IUser user) {
-        this.playersInCombat.remove(user.getPlayerUUID());
+        this.playersInCombat.computeIfPresent(user.getPlayerUUID(), (id, current) -> current == user ? null : current);
     }
 
     /**
@@ -87,12 +104,15 @@ public class CombatManager implements ICombatManager {
      */
     @Override
     public void startCombat(@NotNull Player damager, @NotNull Player target) {
-        if (damager == target) {
-            return;
-        }
+        startCombat(damager, target, null);
+    }
 
+    public void startCombat(Player damager, Player target, EntityDamageByEntityEvent damageEvent) {
         UUID damagerUUID = damager.getUniqueId();
         UUID targetUUID = target.getUniqueId();
+        if (damagerUUID.equals(targetUUID)) {
+            return;
+        }
 
         IUser damagerUser = playersInCombat.get(damagerUUID);
         IUser targetUser = playersInCombat.get(targetUUID);
@@ -140,6 +160,38 @@ public class CombatManager implements ICombatManager {
         }
 
         pm.callEvent(event);
+        if (event.isCancelled()) {
+            if (!isDamagerInCombat) {
+                removeFromCombatMap(damagerUser);
+            }
+            if (!isTargetInCombat) {
+                removeFromCombatMap(targetUser);
+            }
+            return;
+        }
+        String damagerName = damager.getName();
+        String targetName = target.getName();
+        double damage = 0;
+        boolean melee = false;
+        boolean critical = false;
+        if (damageEvent != null) {
+            // Absorption still takes damage even when the player's regular health stays intact.
+            double absorbed = damageEvent.isApplicable(DamageModifier.ABSORPTION)
+                    ? -damageEvent.getDamage(DamageModifier.ABSORPTION) : 0;
+            damage = Math.min(damageEvent.getFinalDamage(), target.getHealth()) + absorbed;
+            melee = damageEvent.getDamager() instanceof Player && damageEvent.getCause() == DamageCause.ENTITY_ATTACK;
+            critical = damageEvent.isCritical();
+        }
+        int tick = Bukkit.getCurrentTick();
+        synchronized (hitsRegistry) {
+            if (getUser(damagerUUID) != damagerUser || getUser(targetUUID) != targetUser) {
+                return;
+            }
+            hitsRegistry.link(damagerUUID, damagerName, targetUUID, targetName);
+            if (damage > 0) {
+                hitsRegistry.hit(damagerUUID, targetUUID, damage, critical, melee, tick);
+            }
+        }
     }
 
     /**
@@ -152,6 +204,13 @@ public class CombatManager implements ICombatManager {
     public void startSingle(@NotNull Player player) {
         UUID playerUUID = player.getUniqueId();
         IUser user = getOrCreateUser(playerUUID);
+        String name = player.getName();
+        synchronized (hitsRegistry) {
+            if (getUser(playerUUID) != user) {
+                return;
+            }
+            hitsRegistry.begin(playerUUID, name);
+        }
         user.refresh(System.currentTimeMillis());
     }
 
@@ -174,10 +233,11 @@ public class CombatManager implements ICombatManager {
                 this,
                 taskManager.getEntityScheduler(player),
                 configManager,
-                scoreboardManager
+                scoreboardManager,
+                hitsRegistry
         );
-        playersInCombat.put(uuid, u);
-        return u;
+        IUser existing = playersInCombat.putIfAbsent(uuid, u);
+        return existing == null ? u : existing;
     }
 
     /**
@@ -187,6 +247,8 @@ public class CombatManager implements ICombatManager {
      */
     @Override
     public void stopCombat(@NotNull IUser user) {
-        pm.callEvent(new CombatEndEvent(user));
+        if (getUser(user.getPlayerUUID()) == user) {
+            pm.callEvent(new CombatEndEvent(user));
+        }
     }
 }

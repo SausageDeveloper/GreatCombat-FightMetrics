@@ -13,7 +13,7 @@ bossbar:
   #Bossbar color
   color: RED
   #Bossbar title
-  title: '&cCombat &7| &fWait: &6{time}'
+  title: '&cCombat &7| &fWait: &6{time} &7| &fHits: &a{hits}'
   #Will the bossbar occupancy scale decrease along with the time until the end of combat
   progress: true
 actions:
@@ -26,6 +26,7 @@ actions:
   #Actions performed at the end of combat
   on-stop:
     - '[MESSAGE] &aCombat ended'
+    - "[MESSAGE] &fYou made {0} hits and got {1} hits"
   #Actions performed at the end of combat
   on-item-cooldown:
     - '[MESSAGE] Wait &6{0} &fbefore use &c{1}'
@@ -38,7 +39,7 @@ actions:
   on-interact-prevention:
     - '[MESSAGE] &cYou cant use {0} in combat'
   on-tick:
-    - '[ACTIONBAR] &cCombat &7| &fWait: &6{0}'
+    - '[ACTIONBAR] &cCombat &7| &fWait: &6{0} &7| &fHits: &a{1}'
   on-player-command:
     - "[MESSAGE] You can't use command for {0} cause player is in combat"
   on-join:
@@ -48,5 +49,13 @@ actions:
     - "[TITLE] &r;&fCooldown for {0} was expired"
   on-held:
     - "[TITLE] &r;&f{0} cooldown expires in {1}"
+# MiniMessage. Set message to "" to hide the summary.
+fight-summary:
+  message: '<gold>[Fight stats]</gold> <gray>Hover for details</gray>'
+  player: |-
+    <yellow><player></yellow>
+    <gray>Hits <white><hits>/<received_hits></white> dealt/received · Critical hits <white><crits></white></gray>
+    <gray>Melee accuracy <white><accuracy>%</white> · Combos <white><combos></white> · Longest streak <white><best_combo></white></gray>
+    <gray>Damage <white><damage>/<received_damage></white> dealt/received</gray>
 # Don't change it !!!
-config-version: 2
+config-version: 3

@@ -3,7 +3,6 @@ package dev.enco.greatcombat.core.listeners;
 import com.google.inject.Inject;
 import dev.enco.greatcombat.api.events.PlayerKickInCombatEvent;
 import dev.enco.greatcombat.api.events.PlayerLeaveInCombatEvent;
-import dev.enco.greatcombat.api.managers.ICombatManager;
 import dev.enco.greatcombat.api.managers.ICooldownManager;
 import dev.enco.greatcombat.api.models.ICooldownItem;
 import dev.enco.greatcombat.api.models.IUser;
@@ -12,8 +11,13 @@ import dev.enco.greatcombat.core.config.ConfigManager;
 import dev.enco.greatcombat.core.config.settings.Commands;
 import dev.enco.greatcombat.core.config.settings.Messages;
 import dev.enco.greatcombat.core.config.settings.Settings;
+import dev.enco.greatcombat.core.hits.HitsRegistry;
+import dev.enco.greatcombat.core.manager.CombatManager;
 import dev.enco.greatcombat.core.utils.Time;
+import io.papermc.paper.event.player.PlayerArmSwingEvent;
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import net.md_5.bungee.api.ChatColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -22,10 +26,12 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityToggleGlideEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.*;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.plugin.PluginManager;
@@ -35,12 +41,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+@Slf4j
 @RequiredArgsConstructor(onConstructor_ = @Inject)
 public class PlayerListener implements Listener {
     private final JavaPlugin plugin;
-    private final ICombatManager combatManager;
+    private final CombatManager combatManager;
     private final ConfigManager configManager;
     private final ICooldownManager cooldownManager;
+    private final HitsRegistry hitsRegistry;
     private final PluginManager pm = Bukkit.getPluginManager();
 
     @EventHandler(
@@ -51,7 +59,7 @@ public class PlayerListener implements Listener {
         if (e.getEntity() instanceof Player target) {
             Player damager = getDamager(e.getDamager());
             if (damager != null) {
-                combatManager.startCombat(damager, target);
+                combatManager.startCombat(damager, target, e);
             }
         } else if (e.getEntity() instanceof EnderCrystal crystal) {
             Player exploder = getDamager(e.getDamager());
@@ -59,6 +67,27 @@ public class PlayerListener implements Listener {
                 crystal.setMetadata("exploder", new FixedMetadataValue(plugin, exploder.getUniqueId()));
             }
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onMeleeAttempt(PrePlayerAttackEntityEvent e) {
+        if (e.willAttack() && e.getAttacked() instanceof Player target) {
+            hitsRegistry.meleeAttempt(e.getPlayer().getUniqueId(), target.getUniqueId(), Bukkit.getCurrentTick());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onAirClick(PlayerInteractEvent e) {
+        if (e.getAction() == Action.LEFT_CLICK_AIR) {
+            // Paper reports LEFT_CLICK_AIR as main-hand even when the swing came from the off-hand.
+            hitsRegistry.airSwingCandidate(e.getPlayer().getUniqueId(), Bukkit.getCurrentTick());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onArmSwing(PlayerArmSwingEvent e) {
+        hitsRegistry.airSwing(e.getPlayer().getUniqueId(), Bukkit.getCurrentTick(),
+                e.getHand() == EquipmentSlot.HAND && !e.isCancelled());
     }
 
     private Player getDamager(Entity damager) { // Screw you legacy shit, when I'll move to java 21 I'll kill you, I promise!
@@ -93,7 +122,7 @@ public class PlayerListener implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onKick(PlayerKickEvent e) {
         Player player = e.getPlayer();
         UUID uuid = player.getUniqueId();

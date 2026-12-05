@@ -9,9 +9,8 @@ import dev.enco.greatcombat.api.models.WrappedTask;
 import dev.enco.greatcombat.core.config.ConfigManager;
 import dev.enco.greatcombat.core.config.settings.Bossbar;
 import dev.enco.greatcombat.core.config.settings.Settings;
+import dev.enco.greatcombat.core.hits.HitsRegistry;
 import dev.enco.greatcombat.core.utils.Time;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
-import it.unimi.dsi.fastutil.objects.ObjectSet;
 import lombok.Data;
 import org.bukkit.Bukkit;
 import org.bukkit.boss.BossBar;
@@ -19,7 +18,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Entity for managing combat state, opponents, timer, and visual effects.
@@ -27,7 +28,7 @@ import java.util.UUID;
 @Data
 public class User implements IUser {
     private final Player player;
-    private ObjectSet<IUser> opponents = new ObjectOpenHashSet<>();
+    private final Set<IUser> opponents = ConcurrentHashMap.newKeySet();
     private long startPvpTime;
     private final UUID playerUUID;
     private BossBar bossBar;
@@ -37,6 +38,7 @@ public class User implements IUser {
     private final IScheduler scheduler;
     private final ConfigManager configManager;
     private final IScoreboardManager scoreboardManager;
+    private final HitsRegistry hitsRegistry;
 
     public @NotNull String getOpponentsFormatted(@NotNull String delimiter) {
         StringBuilder sb = new StringBuilder();
@@ -139,10 +141,11 @@ public class User implements IUser {
         Bossbar barSettings = configManager.getBossbar();
         Settings settings = configManager.getSettings();
         String time = Time.format(settings.combatTime());
+        String hits = String.valueOf(hitsRegistry.get(playerUUID).hits());
         scoreboardManager.setScoreboard(this, time);
         if (bossBar == null && barSettings.enable()) {
             bossBar = Bukkit.createBossBar(
-                    barSettings.title().replace("{time}", time),
+                    barSettings.title().replace("{time}", time).replace("{hits}", hits),
                     barSettings.color(),
                     barSettings.style()
             );
@@ -184,11 +187,12 @@ public class User implements IUser {
     @Override
     public void updateBoardAndBar(long remainingTime) {
         String time = Time.format((int) remainingTime / 1000);
+        String hits = String.valueOf(hitsRegistry.get(playerUUID).hits());
         scoreboardManager.setScoreboard(this, time);
         if (this.bossBar != null) {
             Bossbar barSettings = configManager.getBossbar();
             Settings settings = configManager.getSettings();
-            bossBar.setTitle(barSettings.title().replace("{time}", time));
+            bossBar.setTitle(barSettings.title().replace("{time}", time).replace("{hits}", hits));
             if (barSettings.progress()) {
                 double progress = (double) remainingTime / (settings.combatTime() * 1000);
                 bossBar.setProgress(progress);
